@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- fridge body -->
+    <path android:fillColor="#FFFFFFFF" android:strokeColor="#FF2E7D32" android:strokeWidth="2.5"
+        android:pathData="M40,34h28a5,5 0,0 1,5 5v36a5,5 0,0 1,-5 5h-28a5,5 0,0 1,-5 -5v-36a5,5 0,0 1,5 -5z" />
+    <path android:strokeColor="#FF2E7D32" android:strokeWidth="2.5" android:pathData="M35,50h38" />
+    <path android:strokeColor="#FF2E7D32" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M42,40v5" />
+    <path android:strokeColor="#FF2E7D32" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M42,55v7" />
+    <!-- face -->
+    <path android:fillColor="#FF1B3A1E" android:pathData="M49,62m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
+    <path android:fillColor="#FF1B3A1E" android:pathData="M61,62m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
+    <path android:strokeColor="#FF1B3A1E" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M51,68q4,4 8,0" />
+    <!-- leaves -->
+    <path android:fillColor="#FF43A047" android:pathData="M54,33c-2,-6 -8,-9 -14,-8c2,6 8,9 14,8z" />
+    <path android:fillColor="#FF66BB6A" android:pathData="M54,33c2,-6 8,-9 14,-8c-2,6 -8,9 -14,8z" />
+</vector>

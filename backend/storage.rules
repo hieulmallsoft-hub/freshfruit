@@ -1,0 +1,22 @@
+rules_version = '2';
+
+// Food photos live at households/{hid}/photos/{file}; only members of that household can see or change them.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isMember(hid) {
+      return request.auth != null
+        && request.auth.uid in firestore.get(/databases/(default)/documents/households/$(hid)).data.members;
+    }
+
+    match /households/{hid}/photos/{file} {
+      allow read, delete: if isMember(hid);
+      allow create, update: if isMember(hid)
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
