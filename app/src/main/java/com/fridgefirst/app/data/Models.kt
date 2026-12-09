@@ -115,6 +115,8 @@ enum class AppLanguage(val label: String, val code: String) { EN("English (US)",
 
 data class Settings(
     val onboarded: Boolean = false,
+    /** The user chose "continue without an account"; reset on sign-out so the sign-in screen shows again. */
+    val authSkipped: Boolean = false,
     val userName: String = "FridgeFirst User",
     val notificationsEnabled: Boolean = true,
     val remindDays: Int = 3,

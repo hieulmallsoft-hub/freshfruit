@@ -192,6 +192,10 @@ class FridgeViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Settings ----------
     fun completeOnboarding() = mutate { it.copy(settings = it.settings.copy(onboarded = true)) }
+    fun setAuthSkipped(skipped: Boolean) = mutate { it.copy(settings = it.settings.copy(onboarded = true, authSkipped = skipped)) }
+
+    /** Show the sign-in screen at launch: cloud is set up, nobody is signed in, and the user hasn't said "not now". */
+    fun wantsSignIn(): Boolean = cloud.available && !cloud.signedIn && !_state.value.settings.authSkipped
 
     fun updateSettings(block: (Settings) -> Settings) {
         mutate { it.copy(settings = block(it.settings)) }

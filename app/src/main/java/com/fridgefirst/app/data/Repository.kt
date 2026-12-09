@@ -112,7 +112,7 @@ class Repository(private val context: Context) {
         )
 
         private fun settingsJson(s: Settings) = JSONObject().apply {
-            put("onboarded", s.onboarded); put("userName", s.userName)
+            put("onboarded", s.onboarded); put("authSkipped", s.authSkipped); put("userName", s.userName)
             put("notifications", s.notificationsEnabled); put("remindDays", s.remindDays); put("reminderHour", s.reminderHour); put("reminderMinute", s.reminderMinute)
             put("language", s.language.name); put("theme", s.theme.name)
             put("premium", s.premium); put("lastBackup", s.lastBackup)
@@ -120,6 +120,7 @@ class Repository(private val context: Context) {
 
         private fun settings(o: JSONObject) = Settings(
             onboarded = o.optBoolean("onboarded"),
+            authSkipped = o.optBoolean("authSkipped"),
             userName = o.optString("userName", "FridgeFirst User"),
             notificationsEnabled = o.optBoolean("notifications", true),
             remindDays = o.optInt("remindDays", 3),

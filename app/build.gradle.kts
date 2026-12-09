@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -7,6 +9,14 @@ plugins {
 // Cloud features (sign-in, sync, family sharing, AI assistant) switch on once app/google-services.json is added
 // (download it from the Firebase console). Without it the app builds and works fully offline.
 if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
+// Debug builds can talk to the local Firebase emulators instead of the real project: put
+// firebase.emulatorHost=127.0.0.1 in local.properties and forward the ports over USB with
+// `adb reverse tcp:9099 tcp:9099` (also 8080, 9199, 5001). Works on phones and the Android emulator alike.
+val emulatorHost: String = Properties().run {
+    rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use { load(it) }
+    getProperty("firebase.emulatorHost", "")
+}
 
 android {
     namespace = "com.fridgefirst.app"
@@ -22,7 +32,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$emulatorHost\"")
+        }
         release {
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"\"")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -39,6 +53,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

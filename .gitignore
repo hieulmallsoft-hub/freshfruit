@@ -22,3 +22,5 @@ local.properties
 .idea/deploymentTargetSelector.xml
 # Firebase app config (download from the Firebase console)
 app/google-services.json
+# Local Firebase emulator data
+backend/.emulator-data/

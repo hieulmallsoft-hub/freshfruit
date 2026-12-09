@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
 private object R_ {
     const val SPLASH = "splash"
     const val ONBOARD = "onboarding"
+    const val AUTH = "auth"
     const val HOME = "home"
     const val FRIDGE = "fridge?list={list}&status={status}"
     const val ADD = "add?id={id}"
@@ -124,9 +125,9 @@ private fun FridgeApp(vm: FridgeViewModel, state: AppState, openRequest: Mutable
     val cloudActions = remember(vm, lang) {
         fun err(e: String?) { if (e != null) scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(tr(lang, e)) } }
         com.fridgefirst.app.ui.screens.CloudActions(
-            signIn = { scope.launch { err(vm.cloud.signIn(ctx as android.app.Activity)) } },
-            signOut = { scope.launch { vm.cloud.signOut(); toast("Signed out") } },
-            deleteAccount = { scope.launch { vm.cloud.deleteAccount()?.let(::err) ?: toast("Account deleted") } },
+            signIn = { nav.navigate(R_.AUTH) { launchSingleTop = true } },
+            signOut = { scope.launch { vm.cloud.signOut(); vm.setAuthSkipped(false); toast("Signed out") } },
+            deleteAccount = { scope.launch { vm.cloud.deleteAccount()?.let(::err) ?: run { vm.setAuthSkipped(false); toast("Account deleted") } } },
             createInvite = { done -> scope.launch { val (code, e) = vm.cloud.createInvite(); err(e); done(code) } },
             shareInvite = { code -> share(ctx, tr(lang, "Join our family fridge on FridgeFirst with this code: %s").format(code), "FridgeFirst") },
             join = { code, bring, done -> scope.launch {
@@ -135,6 +136,17 @@ private fun FridgeApp(vm: FridgeViewModel, state: AppState, openRequest: Mutable
                 done(e == null)
             } },
             leave = { scope.launch { vm.cloud.leaveHousehold()?.let(::err) ?: toast("You left the family") } },
+        )
+    }
+
+    val authActions = remember(vm, lang) {
+        com.fridgefirst.app.ui.screens.AuthActions(
+            google = { scope.launch {
+                vm.cloud.signIn(ctx as android.app.Activity)?.let { e -> snack.currentSnackbarData?.dismiss(); snack.showSnackbar(tr(lang, e)) }
+            } },
+            signIn = { email, pw, done -> scope.launch { done(vm.cloud.signInEmail(email, pw)) } },
+            signUp = { name, email, pw, done -> scope.launch { done(vm.cloud.signUpEmail(name, email, pw)) } },
+            resetPassword = { email, done -> scope.launch { done(vm.cloud.resetPassword(email)) } },
         )
     }
 
@@ -151,7 +163,7 @@ private fun FridgeApp(vm: FridgeViewModel, state: AppState, openRequest: Mutable
 
     // Deep link from a system notification.
     LaunchedEffect(openRequest.value, state.loaded, route) {
-        if (openRequest.value == "notifications" && state.loaded && route != null && route != R_.SPLASH && route != R_.ONBOARD) {
+        if (openRequest.value == "notifications" && state.loaded && route != null && route != R_.SPLASH && route != R_.ONBOARD && route != R_.AUTH) {
             nav.navigate(R_.NOTIF) { launchSingleTop = true }
             openRequest.value = null
         }
@@ -202,7 +214,7 @@ private fun FridgeApp(vm: FridgeViewModel, state: AppState, openRequest: Mutable
                 } ?: (fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.94f))
             },
             modifier = Modifier.padding(pad).then(
-                if (route == R_.SPLASH || route == R_.ONBOARD || route == R_.DETAIL || route == R_.ADD || route == R_.RECEIPT) Modifier
+                if (route == R_.SPLASH || route == R_.ONBOARD || route == R_.AUTH || route == R_.DETAIL || route == R_.ADD || route == R_.RECEIPT) Modifier
                 else Modifier.statusBarsPadding()
             ),
         ) {
@@ -219,16 +231,45 @@ private fun FridgeApp(vm: FridgeViewModel, state: AppState, openRequest: Mutable
             }
             screen(R_.SPLASH) {
                 SplashScreen(ready = state.loaded) {
-                    nav.navigate(if (state.settings.onboarded) R_.HOME else R_.ONBOARD) { popUpTo(R_.SPLASH) { inclusive = true } }
+                    val next = when {
+                        !state.settings.onboarded -> R_.ONBOARD
+                        vm.wantsSignIn() -> R_.AUTH
+                        else -> R_.HOME
+                    }
+                    nav.navigate(next) { popUpTo(R_.SPLASH) { inclusive = true } }
                 }
             }
             screen(R_.ONBOARD) {
                 OnboardingScreen {
                     // Re-watching the intro from Profile: just go back there.
                     if (state.settings.onboarded) { nav.popBackStack(); return@OnboardingScreen }
-                    vm.completeOnboarding()
-                    nav.navigate(R_.HOME) { popUpTo(R_.ONBOARD) { inclusive = true } }
+                    // First run: offer an account next (when the cloud is set up), otherwise straight in.
+                    if (vm.wantsSignIn()) {
+                        nav.navigate(R_.AUTH) { popUpTo(R_.ONBOARD) { inclusive = true } }
+                    } else {
+                        vm.completeOnboarding()
+                        nav.navigate(R_.HOME) { popUpTo(R_.ONBOARD) { inclusive = true } }
+                    }
                 }
+            }
+            screen(R_.AUTH) {
+                // At launch it leads on to Home; opened from Profile it just goes back there.
+                val atLaunch = remember { nav.previousBackStackEntry == null }
+                var left by remember { mutableStateOf(false) }
+                fun leave(skipped: Boolean) {
+                    if (left) return
+                    left = true
+                    vm.setAuthSkipped(skipped)
+                    if (atLaunch) nav.navigate(R_.HOME) { popUpTo(R_.AUTH) { inclusive = true } } else nav.popBackStack()
+                }
+                LaunchedEffect(cloudState.user) {
+                    cloudState.user?.let { u -> toast(tr(lang, "Signed in as %s").format(u.name)); leave(skipped = false) }
+                }
+                AuthScreen(
+                    busy = cloudState.busy, actions = authActions,
+                    skipLabel = tr(lang, if (atLaunch) "Continue without an account" else "Not now"),
+                    onSkip = { leave(skipped = true) },
+                )
             }
             screen(R_.HOME) {
                 LaunchedEffect(Unit) {
@@ -412,7 +453,7 @@ private fun FridgeApp(vm: FridgeViewModel, state: AppState, openRequest: Mutable
     // The AI fridge assistant floats over every screen except the splash and the intro.
     AiFridgeAssistant(
         state,
-        visible = state.loaded && route != null && route != R_.SPLASH && route != R_.ONBOARD,
+        visible = state.loaded && route != null && route != R_.SPLASH && route != R_.ONBOARD && route != R_.AUTH,
         actions = AiActions(
             openFood = { nav.navigate("detail/$it") },
             openRecipe = { nav.navigate(R_.recipe(it)) },

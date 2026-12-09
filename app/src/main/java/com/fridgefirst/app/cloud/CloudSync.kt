@@ -9,11 +9,20 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.fridgefirst.app.data.AppState
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -64,7 +73,7 @@ class CloudSync(
     /** A normal local edit (it will be diffed and uploaded). */
     private val mutate: ((AppState) -> AppState) -> Unit,
 ) {
-    val available: Boolean = FirebaseApp.getApps(app).isNotEmpty()
+    val available: Boolean = FirebaseApp.getApps(app).isNotEmpty().also { if (it) useEmulatorsIfConfigured() }
     private val _state = MutableStateFlow(CloudState(available = available))
     val state: StateFlow<CloudState> = _state.asStateFlow()
 
@@ -73,6 +82,9 @@ class CloudSync(
     private val db get() = FirebaseFirestore.getInstance()
     private val storage get() = FirebaseStorage.getInstance()
     private val functions get() = FirebaseFunctions.getInstance()
+
+    /** Synchronous: Firebase restores the signed-in user from disk before the auth listener fires. */
+    val signedIn: Boolean get() = available && auth.currentUser != null
 
     private var hid: String? = null
     private val listeners = mutableListOf<ListenerRegistration>()
@@ -115,11 +127,56 @@ class CloudSync(
             null
         } catch (_: GetCredentialCancellationException) {
             null
+        } catch (_: NoCredentialException) {
+            "No Google account on this phone. Add one in Settings, or use email."
         } catch (e: Exception) {
-            Log.w(TAG, "sign-in", e); e.message ?: "Sign-in failed"
+            Log.w(TAG, "sign-in", e); authError(e)
         } finally {
             _state.update { it.copy(busy = false) }
         }
+    }
+
+    /** Email + password. Each returns an error message, or null on success. */
+    suspend fun signInEmail(email: String, password: String): String? = emailAuth {
+        auth.signInWithEmailAndPassword(email.trim(), password).await()
+    }
+
+    suspend fun signUpEmail(name: String, email: String, password: String): String? = emailAuth {
+        val u = auth.createUserWithEmailAndPassword(email.trim(), password).await().user ?: return@emailAuth
+        val n = name.trim()
+        if (n.isNotEmpty()) {
+            u.updateProfile(UserProfileChangeRequest.Builder().setDisplayName(n).build()).await()
+            u.getIdToken(true).await() // the server reads the name from the token
+            _state.update { it.copy(user = CloudUser(u.uid, n, u.email)) }
+            connect() // refreshes this member's name in the household
+        }
+    }
+
+    suspend fun resetPassword(email: String): String? = emailAuth {
+        auth.sendPasswordResetEmail(email.trim()).await()
+    }
+
+    private suspend fun emailAuth(block: suspend () -> Unit): String? {
+        if (!available) return "Cloud is not set up"
+        return try {
+            _state.update { it.copy(busy = true, error = null) }
+            block(); null
+        } catch (e: Exception) {
+            Log.w(TAG, "email auth", e); authError(e)
+        } finally {
+            _state.update { it.copy(busy = false) }
+        }
+    }
+
+    private fun authError(e: Exception): String = when {
+        e is FirebaseNetworkException -> "No internet connection"
+        e is FirebaseTooManyRequestsException -> "Too many attempts. Try again in a few minutes."
+        e is FirebaseAuthUserCollisionException -> "An account with this email already exists. Sign in instead."
+        e is FirebaseAuthWeakPasswordException -> "Password needs at least 6 characters"
+        e is FirebaseAuthInvalidCredentialsException && e.errorCode == "ERROR_INVALID_EMAIL" -> "That email doesn't look right"
+        e is FirebaseAuthInvalidCredentialsException || e is FirebaseAuthInvalidUserException -> "Wrong email or password"
+        e is FirebaseAuthException && e.errorCode == "ERROR_OPERATION_NOT_ALLOWED" -> "This sign-in method isn't enabled yet"
+        else -> e.message ?: "Sign-in failed"
     }
 
     suspend fun signOut() {
@@ -336,4 +393,17 @@ class CloudSync(
         const val TAG = "CloudSync"
         const val LOG_LIMIT = 1000L
     }
+}
+
+private var emulatorsWired = false
+
+/** Debug builds with firebase.emulatorHost in local.properties use the local Firebase emulators. Must run before first use. */
+private fun useEmulatorsIfConfigured() {
+    val host = com.fridgefirst.app.BuildConfig.FIREBASE_EMULATOR_HOST
+    if (host.isBlank() || emulatorsWired) return
+    emulatorsWired = true
+    FirebaseAuth.getInstance().useEmulator(host, 9099)
+    FirebaseFirestore.getInstance().useEmulator(host, 8080)
+    FirebaseStorage.getInstance().useEmulator(host, 9199)
+    FirebaseFunctions.getInstance().useEmulator(host, 5001)
 }

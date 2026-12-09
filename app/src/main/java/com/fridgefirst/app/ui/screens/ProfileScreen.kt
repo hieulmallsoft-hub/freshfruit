@@ -322,7 +322,7 @@ private fun CloudCard(cloud: com.fridgefirst.app.cloud.CloudState, actions: Clou
                 Button(actions.signIn, Modifier.fillMaxWidth(), enabled = !cloud.busy, shape = RoundedCornerShape(14.dp)) {
                     if (cloud.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
                     else Text("G", fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.width(8.dp)); Text(t("Sign in with Google"))
+                    Spacer(Modifier.width(8.dp)); Text(t("Sign in or create account"))
                 }
             }
         } else {
